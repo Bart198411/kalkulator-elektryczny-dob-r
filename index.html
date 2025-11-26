@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kalkulator elektryczny + dobór przewodu (prototyp)</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+      max-width: 900px;
+    }
+    h1, h2, h3 {
+      margin-top: 1.2em;
+    }
+    fieldset {
+      margin-bottom: 1em;
+      padding: 10px 15px;
+    }
+    label {
+      display: inline-block;
+      margin: 4px 0;
+    }
+    label span {
+      display: inline-block;
+      width: 170px;
+    }
+    input[type="number"], select {
+      padding: 2px 4px;
+      min-width: 80px;
+    }
+    button {
+      margin-top: 6px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .inline {
+      display: inline-block;
+      margin-right: 20px;
+    }
+    .result-box {
+      border: 1px solid #ccc;
+      padding: 8px 10px;
+      margin-top: 8px;
+      background: #f9f9f9;
+    }
+    table {
+      border-collapse: collapse;
+      margin-top: 8px;
+      width: 100%;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 4px 6px;
+      text-align: center;
+    }
+    th {
+      background: #eee;
+    }
+    .note {
+      font-size: 0.9em;
+      color: #555;
+    }
+    .warning {
+      color: #b30000;
+      font-weight: bold;
+    }
+    .ok {
+      color: #006600;
+      font-weight: bold;
+    }
+    .small {
+      font-size: 0.85em;
+      color: #666;
+    }
+  </style>
+</head>
+<body>
+  <h1>Kalkulator elektryczny + dobór przewodu (prototyp)</h1>
+  <p class="note">
+    Prototyp frontendu pod GitHub Pages. Dane kabli i zabezpieczeń są przykładowe
+    (orientacyjne) – docelowo będziesz je trzymał w plikach JSON i/lub uzupełniał
+    ręcznie z normy PN-IEC 60364-5-523 oraz własnych tabel.
+  </p>
+
+  <!-- SEKCJA 1: OBLICZANIE PRĄDU -->
+  <fieldset>
+    <legend><strong>1. Obliczanie prądu obciążenia</strong></legend>
+
+    <div>
+      <label>
+        <span>Moc P:</span>
+        <input type="number" id="P" value="3" step="0.1" />
+        <select id="P_unit">
+          <option value="kW">kW</option>
+          <option value="W">W</option>
+        </select>
+      </label>
+    </div>
+
+    <div>
+      <label class="inline">
+        <span>Układ:</span>
+        <select id="phase">
+          <option value="1F">1-fazowy (230 V)</option>
+          <option value="3F">3-fazowy (400 V)</option>
+        </select>
+      </label>
+      <label class="inline">
+        <span>cos φ:</span>
+        <input type="number" id="cosphi" value="0.95" step="0.01" min="0.1" max="1" />
+      </label>
+    </div>
+
+    <button type="button" id="btnCalcCurrent">Oblicz prąd</button>
+
+    <div id="currentResult" class="result-box">
+      Prąd jeszcze nie obliczony.
+    </div>
+  </fieldset>
+
+
+  <!-- SEKCJA 2: DOBÓR PRZEWODU -->
+  <fieldset>
+    <legend><strong>2. Dobór przewodu wg obciążalności długotrwałej</strong></legend>
+
+    <p class="small">
+      Dane i algorytm są poglądowe. Liczby dla kabli są uproszczone – do
+      dopracowania według Twoich tabel / normy.
+    </p>
+
+    <div>
+      <label class="inline">
+        <span>Prąd Ib [A]:</span>
+        <input type="number" id="Ib" step="0.1" />
+      </label>
+      <button type="button" id="btnUseCurrent">Użyj prądu z kalkulatora</button>
+    </div>
+
+    <div>
+      <label class="inline">
+        <span>Sposób ułożenia:</span>
+        <select id="method">
+          <option value="A1">A1 – w ścianie izolowanej</option>
+          <option value="A2">A2 – w ścianie nieizolowanej</option>
+          <option value="C">C – na ścianie / w powietrzu</option>
+        </select>
+      </label>
+      <label class="inline">
+        <span>Materiał żyły:</span>
+        <select id="material">
+          <option value="Cu">Cu</option>
+          <option value="Al">Al</option>
+        </select>
+      </label>
+    </div>
+
+    <div>
+      <label class="inline">
+        <span>Izolacja:</span>
+        <select id="insulation">
+          <option value="PVC">PVC</option>
+          <option value="XLPE">XLPE</option>
+        </select>
+      </label>
+
+      <label class="inline">
+        <span>Liczba żył obciążonych:</span>
+        <input type="number" id="cores_loaded" value="3" min="1" />
+      </label>
+    </div>
+
+    <div>
+      <label class="inline">
+        <span>Zapas (safety factor):</span>
+        <input type="number" id="safety_factor" value="1.0" step="0.05" min="1.0" />
+      </label>
+      <label class="inline">
+        <span>k<sub>temp</sub>:</span>
+        <input type="number" id="k_temp" value="1.0" step="0.01" />
+      </label>
+      <label class="inline">
+        <span>k<sub>group</sub>:</span>
+        <input type="number" id="k_group" value="1.0" step="0.01" />
+      </label>
+    </div>
+
+    <!-- Parametry do spadku napięcia -->
+    <h3>Parametry linii (do spadku napięcia)</h3>
+    <div>
+      <label class="inline">
+        <span>Napięcie znamionowe:</span>
+        <select id="U_nom">
+          <option value="230">230 V (1F)</option>
+          <option value="400">400 V (3F)</option>
+        </select>
+      </label>
+      <label class="inline">
+        <span>Długość linii [m]:</span>
+        <input type="number" id="length" value="20" min="1" />
+      </label>
+      <label class="inline">
+        <span>Max. spadek [%]:</span>
+        <input type="number" id="max_du_percent" value="3" step="0.1" />
+      </label>
+    </div>
+
+    <button type="button" id="btnSelectCable">Dobierz przewód + zabezpieczenie</button>
+
+    <div id="cableResult" class="result-box">
+      Dobór przewodu jeszcze nie wykonany.
+    </div>
+  </fieldset>
+
+  <!-- SEKCJA 3: PODGLĄD "BAZY" (prototyp) -->
+  <fieldset>
+    <legend><strong>3. Podgląd danych kabli (prototyp „bazy” w JS)</strong></legend>
+    <p class="small">
+      W tej wersji dane są wpisane w kodzie (tablica JavaScript). Docelowo mogą być
+      w osobnych plikach <code>cables.json</code>, <code>breakers.json</code>.
+    </p>
+    <div id="dbPreview" class="result-box"></div>
+  </fieldset>
+
+  <script>
+    /**************************************************************
+     * 1. "Baza" kabli – prototyp w JS
+     *    Docelowo wyniesiemy to do pliku cables.json i wczytamy fetch'em.
+     *
+     *  Uwaga: wartości Iz są ORIENTACYJNE.
+     **************************************************************/
+    const cableDb = [
+      {
+        id: 1,
+        name: "YDYp 3x1,5",
+        material: "Cu",
+        insulation: "PVC",
+        cores: 3,
+        cross_section: 1.5,          // mm2
+        // rezystywność efektywna [Ω·mm2/m] (przybliżona, do spadku napięcia)
+        rho: 0.018,                  
+        Iz: {                         // prąd dopuszczalny [A] – warunki referencyjne
+          A1: 14,
+          A2: 14,
+          C: 18
+        }
+      },
+      {
+        id: 2,
+        name: "YDYp 3x2,5",
+        material: "Cu",
+        insulation: "PVC",
+        cores: 3,
+        cross_section: 2.5,
+        rho: 0.018,
+        Iz: {
+          A1: 18,
+          A2: 18,
+          C: 24
+        }
+      },
+      {
+        id: 3,
+        name: "YDYp 3x4",
+        material: "Cu",
+        insulation: "PVC",
+        cores: 3,
+        cross_section: 4,
+        rho: 0.018,
+        Iz: {
+          A1: 24,
+          A2: 24,
+          C: 32
+        }
+      },
+      {
+        id: 4,
+        name: "YKY 3x4",
+        material: "Cu",
+        insulation: "PVC",
+        cores: 3,
+        cross_section: 4,
+        rho: 0.018,
+        Iz: {
+          A1: 0,   // przyklad – nieuzupełnione
+          A2: 0,
+          C: 36    // powiedzmy kabel w ziemi/powietrzu – wartości do dopracowania
+        }
+      }
+      // tutaj możesz dopisywać kolejne pozycje
+    ];
+
+    /**************************************************************
+     * 2. "Baza" wyłączników nadprądowych – prototyp
+     **************************************************************/
+    const breakersDb = [
+      { In: 6,  type: "B" },
+      { In: 10, type: "B" },
+      { In: 13, type: "B" },
+      { In: 16, type: "B" },
+      { In: 20, type: "B" },
+      { In: 25, type: "B" },
+      { In: 32, type: "B" }
+    ];
+
+    /**************************************************************
+     * 3. Prosty "preview" bazy w UI
+     **************************************************************/
+    function renderDbPreview() {
+      let html = "<strong>Kable (prototyp danych):</strong><br>";
+      html += "<table><thead><tr>" +
+        "<th>Nazwa</th><th>Mat.</th><th>Izol.</th>" +
+        "<th>Żył</th><th>Przekrój [mm²]</th><th>Iz A1 [A]</th><th>Iz A2 [A]</th><th>Iz C [A]</th>" +
+        "</tr></thead><tbody>";
+      cableDb.forEach(c => {
+        html += `<tr>
+          <td>${c.name}</td>
+          <td>${c.material}</td>
+          <td>${c.insulation}</td>
+          <td>${c.cores}</td>
+          <td>${c.cross_section}</td>
+          <td>${c.Iz.A1 || "-"}</td>
+          <td>${c.Iz.A2 || "-"}</td>
+          <td>${c.Iz.C  || "-"}</td>
+        </tr>`;
+      });
+      html += "</tbody></table>";
+
+      html += "<br><strong>Wyłączniki nadprądowe (prototyp):</strong><br>";
+      html += "<table><thead><tr><th>In [A]</th><th>Typ</th></tr></thead><tbody>";
+      breakersDb.forEach(b => {
+        html += `<tr><td>${b.In}</td><td>${b.type}</td></tr>`;
+      });
+      html += "</tbody></table>";
+
+      document.getElementById("dbPreview").innerHTML = html;
+    }
+
+    /**************************************************************
+     * 4. Obliczanie prądu obciążenia (sekcja 1)
+     **************************************************************/
+    let lastCurrent = null;   // zapamiętany prąd z kalkulatora
+
+    function calcCurrent() {
+      const P_val = parseFloat(document.getElementById("P").value);
+      const unit = document.getElementById("P_unit").value;
+      const phase = document.getElementById("phase").value;
+      const cosphi = parseFloat(document.getElementById("cosphi").value);
+
+      const resultDiv = document.getElementById("currentResult");
+
+      if (!P_val || P_val <= 0 || !cosphi || cosphi <= 0) {
+        resultDiv.innerHTML = '<span class="warning">Podaj dodatnie wartości P i cos φ.</span>';
+        return;
+      }
+
+      let P_w = (unit === "kW") ? P_val * 1000 : P_val; // w watach
+      let I;
+      let U;
+
+      if (phase === "1F") {
+        U = 230;
+        I = P_w / (U * cosphi);
+      } else {
+        U = 400;
+        I = P_w / (Math.sqrt(3) * U * cosphi);
+      }
+
+      lastCurrent = I;
+
+      resultDiv.innerHTML =
+        `Prąd obciążenia: <strong>${I.toFixed(2)} A</strong> ` +
+        `(P = ${P_val} ${unit}, cos φ = ${cosphi}, układ ${phase}, U = ${U} V)`;
+    }
+
+    /**************************************************************
+     * 5. Dobór przewodu + zabezpieczenia + spadek napięcia
+     **************************************************************/
+    function selectCable() {
+      const Ib_input = parseFloat(document.getElementById("Ib").value);
+      const method = document.getElementById("method").value;
+      const material = document.getElementById("material").value;
+      const insulation = document.getElementById("insulation").value;
+      const cores_loaded = parseInt(document.getElementById("cores_loaded").value, 10);
+      const safety_factor = parseFloat(document.getElementById("safety_factor").value);
+      const k_temp = parseFloat(document.getElementById("k_temp").value);
+      const k_group = parseFloat(document.getElementById("k_group").value);
+
+      const U_nom = parseFloat(document.getElementById("U_nom").value);
+      const length = parseFloat(document.getElementById("length").value);
+      const max_du_percent = parseFloat(document.getElementById("max_du_percent").value);
+
+      const resultDiv = document.getElementById("cableResult");
+
+      if (!Ib_input || Ib_input <= 0) {
+        resultDiv.innerHTML = '<span class="warning">Podaj prawidłowy prąd Ib.</span>';
+        return;
+      }
+      if (!cores_loaded || cores_loaded <= 0) {
+        resultDiv.innerHTML = '<span class="warning">Podaj liczbę żył obciążonych &gt; 0.</span>';
+        return;
+      }
+
+      // Minimalna wymagana obciążalność IEC (po uwzględnieniu współczynników)
+      // Iz_eff = Iz_ref * k_temp * k_group
+      // chcemy: Iz_eff >= Ib * safety_factor
+      const Iz_required = Ib_input
